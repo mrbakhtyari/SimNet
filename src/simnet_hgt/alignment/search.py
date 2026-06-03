@@ -15,6 +15,10 @@ from .utils import (
 
 logger = logging.getLogger(__name__)
 
+# MMseqs2 --search-type values
+SEARCH_TYPE_PROTEIN = 1
+SEARCH_TYPE_TRANSLATED = 2
+
 
 @dataclass
 class SearchParams:
@@ -24,6 +28,10 @@ class SearchParams:
     min_identity: float = 0.3
     coverage_mode: int = 0
     e_value: float = 1e-5
+    # MMseqs2 search type: 1 = amino acid, 2 = translated (nucleotide -> protein)
+    search_type: int = SEARCH_TYPE_PROTEIN
+    # Translation: 0 = ORFs, 1 = full reading frames (used only when search_type == 2)
+    translation_mode: int = 1
 
 
 def align_sequences(
@@ -31,6 +39,7 @@ def align_sequences(
     output_dir: Path,
     params: SearchParams | None = None,
     remove_self_hits: bool = True,
+    is_nucleotide: bool = False,
 ) -> tuple[Path, float]:
     """
     Run all-vs-all protein alignment using MMseqs2.
@@ -40,6 +49,9 @@ def align_sequences(
         output_dir: Directory to store output files
         params: Search parameters (min_coverage, min_identity, coverage_mode, evalue)
         remove_self_hits: If True, remove self-hits from results (default: True)
+        is_nucleotide: If True, the input is DNA/RNA; MMseqs2 runs a translated
+            search (all reading frames -> protein), so alignment stays at the
+            protein level without assuming the coding frame.
 
     Returns:
         Tuple containing:
@@ -53,6 +65,13 @@ def align_sequences(
     """
     if params is None:
         params = SearchParams()
+
+    if is_nucleotide:
+        # Translated search: MMseqs2 translates every reading frame and aligns
+        # at the protein level. Wrong-frame translations fall out under the
+        # e-value/identity thresholds, and convertalis maps hits back to the
+        # original sequence IDs, so downstream steps are unchanged.
+        params.search_type = SEARCH_TYPE_TRANSLATED
 
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -113,7 +132,10 @@ def _run_mmseqs_search(
     Returns:
         Execution time in seconds.
     """
-    logger.info("Running all-vs-all protein search")
+    is_translated = params.search_type == SEARCH_TYPE_TRANSLATED
+    logger.info(
+        "Running all-vs-all %s search", "translated nucleotide" if is_translated else "protein"
+    )
 
     cmd = [
         "mmseqs",
@@ -131,6 +153,14 @@ def _run_mmseqs_search(
         "--cov-mode",
         str(params.coverage_mode),
     ]
+
+    if is_translated:
+        cmd += [
+            "--search-type",
+            str(params.search_type),
+            "--translation-mode",
+            str(params.translation_mode),
+        ]
 
     try:
         start_time = time.perf_counter()

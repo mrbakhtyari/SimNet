@@ -1,8 +1,6 @@
 import logging
 from pathlib import Path
 
-from Bio.Seq import Seq
-
 logger = logging.getLogger(__name__)
 
 _NUCLEOTIDES = set("ACGTUN")
@@ -49,18 +47,6 @@ def is_dna_sequence(sequence: str, threshold: float = 0.9) -> bool:
     return nuc / len(seq) >= threshold
 
 
-def translate_dna_to_protein(sequence: str) -> str:
-    """
-    Translate an in-frame coding sequence to protein (standard genetic code).
-
-    Stop codons are rendered as '*' (matching the protein input format) rather
-    than terminating translation. Any trailing partial codon is dropped.
-    """
-    seq = sequence.upper().replace("U", "T")
-    trim = len(seq) - (len(seq) % 3)
-    return str(Seq(seq[:trim]).translate(to_stop=False))
-
-
 def generate_genome_accession(organism_name: str) -> str:
     """
     Convert organism name like 'P.abyssi' to accession ID like 'NC_P_abyssi'.
@@ -76,9 +62,13 @@ def prepare_raw_genomes(
     input_dir: Path,
     raw_genomes_dir: Path,
     category: str = "unclassified",
-) -> dict[str, str]:
+) -> tuple[dict[str, str], bool]:
     """
     Parse inputfile and create .faa files in expected directory structure.
+
+    Sequences are written as-is, whether protein or nucleotide. When the input
+    is DNA/RNA, translation is deferred to the alignment step (MMseqs2 translated
+    search), so the reading frame is resolved by the aligner rather than assumed.
 
     Args:
         input_dir: Directory containing 'inputfile'
@@ -86,7 +76,9 @@ def prepare_raw_genomes(
         category: Taxon category to use (default: 'unclassified')
 
     Returns:
-        Mapping of {accession: original_name} for later restoration.
+        Tuple of:
+        - Mapping of {accession: original_name} for later restoration.
+        - Whether the input was detected as nucleotide (DNA/RNA) rather than protein.
     """
     inputfile = input_dir / "inputfile"
     if not inputfile.exists():
@@ -95,13 +87,9 @@ def prepare_raw_genomes(
     sequences = parse_inputfile(inputfile)
     logger.info(f"Parsed {len(sequences)} sequences from inputfile")
 
-    # Auto-detect DNA input and translate to protein (downstream is protein-only)
+    # Auto-detect input type by majority vote; translation (if DNA) happens at alignment
     is_dna = sum(is_dna_sequence(seq) for _, seq in sequences) > len(sequences) / 2
-    if is_dna:
-        logger.info("Detected DNA input; translating coding sequences to protein.")
-        sequences = [(name, translate_dna_to_protein(seq)) for name, seq in sequences]
-    else:
-        logger.info("Detected protein input; using sequences as-is.")
+    logger.info("Detected %s input.", "nucleotide (DNA/RNA)" if is_dna else "protein")
 
     # Create category directory
     category_dir = raw_genomes_dir / category
@@ -120,4 +108,4 @@ def prepare_raw_genomes(
             f.write(f"{sequence}\n")
 
     logger.info(f"Created {len(name_mapping)} .faa files in {category_dir}")
-    return name_mapping
+    return name_mapping, is_dna
