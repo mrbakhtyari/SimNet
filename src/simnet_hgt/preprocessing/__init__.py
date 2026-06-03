@@ -10,7 +10,6 @@ from .input_parsing import (
     is_dna_sequence,
     parse_inputfile,
     prepare_raw_genomes,
-    translate_dna_to_protein,
 )
 
 __all__ = [
@@ -18,5 +17,4 @@ __all__ = [
     "merge_and_map_proteins",
     "parse_inputfile",
     "prepare_raw_genomes",
-    "translate_dna_to_protein",
 ]

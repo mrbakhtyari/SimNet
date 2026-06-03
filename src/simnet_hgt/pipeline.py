@@ -49,6 +49,7 @@ class HGTPipeline:
             "hgt": dataset_path / "06_hgt",
         }
         self.timings: dict[str, float] = {}
+        self.is_dna = False
 
     def run(self) -> None:
         """Execute the full pipeline."""
@@ -89,7 +90,7 @@ class HGTPipeline:
     def _step_0_prepare_inputs(self) -> dict[str, str]:
         """Prepare raw genomes and phylogeny input."""
         category = "unclassified"
-        name_mapping = prepare_raw_genomes(
+        name_mapping, self.is_dna = prepare_raw_genomes(
             input_dir=self.dirs["input"],
             raw_genomes_dir=self.dirs["raw_genomes"],
             category=category,
@@ -121,6 +122,7 @@ class HGTPipeline:
             fasta_path=self.dirs["preprocessing"] / "all_proteins.faa",
             output_dir=self.dirs["alignment"],
             params=params,
+            is_nucleotide=self.is_dna,
         )
         self.timings["Alignment (MMseqs2)"] = duration
 
