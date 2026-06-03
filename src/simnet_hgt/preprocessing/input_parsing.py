@@ -1,7 +1,11 @@
 import logging
 from pathlib import Path
 
+from Bio.Seq import Seq
+
 logger = logging.getLogger(__name__)
+
+_NUCLEOTIDES = set("ACGTUN")
 
 
 def parse_inputfile(input_path: Path) -> list[tuple[str, str]]:
@@ -29,6 +33,32 @@ def parse_inputfile(input_path: Path) -> list[tuple[str, str]]:
             sequences.append((name, sequence))
 
     return sequences
+
+
+def is_dna_sequence(sequence: str, threshold: float = 0.9) -> bool:
+    """
+    Determine whether a sequence is DNA/RNA rather than protein.
+
+    Uses a simple alphabet heuristic: protein sequences are well below the
+    threshold of nucleotide characters, while coding DNA is ~100%.
+    """
+    seq = sequence.upper()
+    if not seq:
+        return False
+    nuc = sum(1 for c in seq if c in _NUCLEOTIDES)
+    return nuc / len(seq) >= threshold
+
+
+def translate_dna_to_protein(sequence: str) -> str:
+    """
+    Translate an in-frame coding sequence to protein (standard genetic code).
+
+    Stop codons are rendered as '*' (matching the protein input format) rather
+    than terminating translation. Any trailing partial codon is dropped.
+    """
+    seq = sequence.upper().replace("U", "T")
+    trim = len(seq) - (len(seq) % 3)
+    return str(Seq(seq[:trim]).translate(to_stop=False))
 
 
 def generate_genome_accession(organism_name: str) -> str:
@@ -64,6 +94,14 @@ def prepare_raw_genomes(
 
     sequences = parse_inputfile(inputfile)
     logger.info(f"Parsed {len(sequences)} sequences from inputfile")
+
+    # Auto-detect DNA input and translate to protein (downstream is protein-only)
+    is_dna = sum(is_dna_sequence(seq) for _, seq in sequences) > len(sequences) / 2
+    if is_dna:
+        logger.info("Detected DNA input; translating coding sequences to protein.")
+        sequences = [(name, translate_dna_to_protein(seq)) for name, seq in sequences]
+    else:
+        logger.info("Detected protein input; using sequences as-is.")
 
     # Create category directory
     category_dir = raw_genomes_dir / category
