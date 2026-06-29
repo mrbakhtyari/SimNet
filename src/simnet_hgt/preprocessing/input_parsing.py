@@ -1,4 +1,5 @@
 import logging
+import re
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -49,12 +50,18 @@ def is_dna_sequence(sequence: str, threshold: float = 0.9) -> bool:
 
 def generate_genome_accession(organism_name: str) -> str:
     """
-    Convert organism name like 'P.abyssi' to accession ID like 'NC_P_abyssi'.
+    Convert an original sequence name to a safe internal accession ID.
 
-    Handles variations like 'Halobacterium.sp', 'M.jannaschii', etc.
+    The original name is retained separately in name_mapping and restored
+    in the final output, so this only affects temporary internal filenames
+    and identifiers.
     """
-    # Replace dots with underscores and sanitize
-    sanitized = organism_name.replace(".", "_")
+    sanitized = re.sub(r"[^A-Za-z0-9_-]+", "_", organism_name.strip())
+    sanitized = re.sub(r"_+", "_", sanitized).strip("_")
+
+    if not sanitized:
+        sanitized = "unnamed"
+
     return f"NC_{sanitized}"
 
 
@@ -96,9 +103,18 @@ def prepare_raw_genomes(
     category_dir.mkdir(parents=True, exist_ok=True)
 
     name_mapping: dict[str, str] = {}
+    used_accessions: set[str] = set()
 
     for organism_name, sequence in sequences:
-        accession = generate_genome_accession(organism_name)
+        base_accession = generate_genome_accession(organism_name)
+        accession = base_accession
+        suffix = 2
+
+        while accession in used_accessions:
+            accession = f"{base_accession}_{suffix}"
+            suffix += 1
+
+        used_accessions.add(accession)
         name_mapping[accession] = organism_name
 
         # Create .faa file
